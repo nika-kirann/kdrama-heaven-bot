@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import logging
 import mimetypes
@@ -41,6 +42,18 @@ log = logging.getLogger(__name__)
 STARTED = time.time()
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
+_MIME = {
+    ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript",
+    ".webp": "image/webp", ".ico": "image/x-icon", ".png": "image/png",
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+    ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json",
+    ".xml": "application/xml", ".txt": "text/plain",
+}
+_GZIP_TYPES = {
+    "text/html", "text/css", "text/plain", "text/javascript", "text/xml",
+    "application/javascript", "application/json", "application/xml",
+    "image/svg+xml", "application/ld+json", "application/manifest+json",
+}
 
 _CTX: dict = {}
 _AUTH: authlib.AuthState | None = None
@@ -322,6 +335,28 @@ class AdminHandler(BaseHTTPRequestHandler):
         if not head_only:
             self.wfile.write(body)
 
+    def _ctype(self, name: str, data: bytes | None = None) -> str:
+        ext = Path(name).suffix.lower()
+        if ext in _MIME:
+            return _MIME[ext]
+        guessed = mimetypes.guess_type(name)[0]
+        return guessed or "application/octet-stream"
+
+    def _compress_body(self, data: bytes, ctype: str) -> tuple[bytes, str | None]:
+        """Gzip text assets for direct clients. Leave bytes uncompressed when Cloudflare
+        is already in front so the edge can brotli-compress (smaller than gzip)."""
+        if len(data) < 256:
+            return data, None
+        if self.headers.get("CF-Ray") or self.headers.get("CDN-Loop"):
+            return data, None
+        ae = (self.headers.get("Accept-Encoding") or "").lower()
+        if "gzip" not in ae:
+            return data, None
+        base = ctype.split(";")[0].strip().lower()
+        if base not in _GZIP_TYPES and not base.endswith("+json") and not base.endswith("+xml"):
+            return data, None
+        return gzip.compress(data, compresslevel=5), "gzip"
+
     def _static(self, name: str):
         # only allow bare filenames in static/
         name = Path(name).name
@@ -329,17 +364,16 @@ class AdminHandler(BaseHTTPRequestHandler):
         if not path.is_file():
             self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return
         data = path.read_bytes()
-        ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        ctype = self._ctype(name)
+        qs = urlparse(self.path).query
+        versioned = "v=" in qs
         if path.suffix.lower() in {".png", ".webp", ".ico", ".jpg", ".jpeg", ".gif", ".svg"}:
             cache = "public, max-age=604800, immutable"
+        elif versioned:
+            cache = "public, max-age=31536000, immutable"
         else:
-            cache = "public, max-age=86400"  # assets are cache-busted with ?v=
-        self.send_response(200)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", cache)
-        self.end_headers()
-        self.wfile.write(data)
+            cache = "public, max-age=86400"  # unversioned CSS/JS
+        self._send(200, data, ctype, cache)
 
     # ---------- public website ----------
     def _host(self) -> str:
@@ -347,12 +381,20 @@ class AdminHandler(BaseHTTPRequestHandler):
         return host if re.fullmatch(r"[A-Za-z0-9.\-]+(:\d+)?", host or "") else ""
 
     def _send(self, code: int, data: bytes, ctype: str, cache: str, headers: dict | None = None):
+        headers = dict(headers or {})
+        data, enc = self._compress_body(data, ctype)
+        if enc:
+            headers.setdefault("Content-Encoding", enc)
+            vary = headers.get("Vary", "")
+            headers["Vary"] = "Accept-Encoding" if not vary else (
+                vary if "accept-encoding" in vary.lower() else vary + ", Accept-Encoding"
+            )
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
-        for k, v in (headers or {}).items():
+        for k, v in headers.items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)

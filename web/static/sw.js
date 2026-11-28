@@ -1,13 +1,13 @@
 /* Kdrama Heaven service worker: versioned static assets + offline fallback.
    Never caches /admin, /go/, /api/, or drama/page HTML (navigations are network-first). */
-const CACHE = "kdh-static-v12";
+const CACHE = "kdh-static-v13";
 const PRECACHE = [
-  "/static/public.css?v=12",
-  "/static/public.js?v=12",
-  "/static/logo.webp?v=12",
-  "/static/logo.png?v=12",
-  "/static/favicon-32.png?v=12",
-  "/static/icon-192.png?v=12",
+  "/static/public.css?v=13",
+  "/static/public.js?v=13",
+  "/static/logo.webp?v=13",
+  "/static/logo.png?v=13",
+  "/static/favicon-32.png?v=13",
+  "/static/icon-192.png?v=13",
   "/offline"
 ];
 
@@ -62,6 +62,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Versioned /static/*?v= files are immutable at the origin, so cache-first is safe.
+  // Bumping ASSET_V (and this CACHE name) drops the old precache on activate.
   if (url.pathname.startsWith("/static/") || url.pathname === "/favicon.ico" ||
       url.pathname === "/manifest.webmanifest" || url.pathname.startsWith("/apple-touch-icon")) {
     event.respondWith((async () => {

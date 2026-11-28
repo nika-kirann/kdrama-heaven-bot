@@ -769,7 +769,7 @@ def test_pwa_manifest_icons_service_worker_and_install_prompt(web):
     seed(web.db)
     st, hdrs, body = raw(web, "/")
     assert st == 200
-    assert P.ASSET_V == "12"
+    assert P.ASSET_V == "13"
     assert 'rel="manifest" href="/manifest.webmanifest"' in body
     assert 'name="apple-mobile-web-app-capable" content="yes"' in body
     assert 'name="mobile-web-app-capable" content="yes"' in body
@@ -800,7 +800,8 @@ def test_pwa_manifest_icons_service_worker_and_install_prompt(web):
 
     st, hdrs, sw = raw(web, "/sw.js")
     assert st == 200 and "javascript" in hdrs.get("Content-Type", "")
-    assert "kdh-static-v12" in sw
+    assert f"kdh-static-v{P.ASSET_V}" in sw
+    assert f"?v={P.ASSET_V}" in sw
     assert 'startsWith("/admin")' in sw and 'startsWith("/go/")' in sw and 'startsWith("/api/")' in sw
     assert "network" in sw.lower() and "/offline" in sw
     # HTML navigations must not be written into the cache (network-first, offline fallback only)

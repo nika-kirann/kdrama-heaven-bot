@@ -20,7 +20,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from . import html as H
 
 log = logging.getLogger(__name__)
-ASSET_V = "12"
+ASSET_V = "13"
 CACHE_TTL = 60.0
 SITEMAP_TTL = 3600.0
 CATALOG_MAX = 3000       # dramas kept in the single cached snapshot (bounded memory)
@@ -73,6 +73,33 @@ def slug(s: str) -> str:
 
 def is_http(u: str | None) -> bool:
     return bool(u) and str(u).lower().startswith(("http://", "https://"))
+
+
+# MyDramaList size suffixes: _4t tiny (~8KB), _4c card (~30KB), _4e/_4f full (often 140–325KB).
+_MDL = re.compile(
+    r"^(https?://i\.mydramalist\.com/)([A-Za-z0-9]+)(_4[a-z])?(\.(?:jpe?g|png|webp))(?:\?.*)?$",
+    re.I,
+)
+_MDL_LARGE = {"_4e", "_4f"}
+
+
+def poster_src(url: str | None, kind: str = "card") -> str:
+    """Use a lighter MyDramaList thumbnail for cards and blur backdrops.
+
+    Stored / Open Graph URLs are left untouched. Non-MDL posters are returned as-is.
+    Unsuffixed MDL files have no smaller variant, so they are also left as-is.
+    """
+    if not url:
+        return ""
+    m = _MDL.match(str(url).strip())
+    if not m:
+        return url
+    prefix, ident, suf, ext = m.group(1), m.group(2), m.group(3) or "", m.group(4)
+    if kind == "blur":
+        return f"{prefix}{ident}_4t{ext}" if suf else url
+    if suf.lower() in _MDL_LARGE:
+        return f"{prefix}{ident}_4c{ext}"
+    return url
 
 
 def public_origin(ctx, host: str = "") -> str:
@@ -342,10 +369,12 @@ def initial(d) -> str:
 def poster_img(d, cls: str = "", eager: bool = False) -> str:
     letter = e(initial(d))
     img = ""
-    if d["poster"]:
+    src = poster_src(d["poster"], "card") if d.get("poster") else ""
+    if src:
         load = "eager" if eager else "lazy"
         prio = ' fetchpriority="high"' if eager else ""
-        img = (f'<img src="{e(d["poster"])}" alt="{e(d["title"])} poster" loading="{load}" decoding="async"{prio} '
+        img = (f'<img src="{e(src)}" alt="{e(d["title"])} poster" width="400" height="600" '
+               f'loading="{load}" decoding="async"{prio} '
                f'referrerpolicy="no-referrer" onload="this.classList.add(\'is-on\')" onerror="this.remove()">')
     tile = (f'<span class="pst-ph" aria-hidden="true">{letter}</span>'
             f'<span class="pst-t">{e(d["title"])}</span>')
@@ -355,10 +384,12 @@ def poster_img(d, cls: str = "", eager: bool = False) -> str:
 def backdrop(d, cls: str, eager: bool = False) -> str:
     """Gradient backdrop; with a poster, a blurred <img> on top that removes itself if it fails to load."""
     img = ""
-    if d["poster"]:
+    src = poster_src(d["poster"], "blur") if d.get("poster") else ""
+    if src:
         load = "eager" if eager else "lazy"
         prio = ' fetchpriority="high"' if eager else ""
-        img = (f'<img class="bgimg" src="{e(d["poster"])}" alt="" loading="{load}" decoding="async"{prio} '
+        img = (f'<img class="bgimg" src="{e(src)}" alt="" width="160" height="240" '
+               f'loading="{load}" decoding="async"{prio} '
                f'referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove(\'has-img\');this.remove()">')
     return (f'<div class="{cls} ph{" has-img" if img else ""}" style="--h:{hue(d)}">'
             f'<span>{e(initial(d))}</span>{img}</div>')
@@ -794,7 +825,8 @@ def api_search(ctx, q: str) -> dict:
     res = search(cat, q, limit=8) if q else []
     return {"q": q, "results": [{
         "id": d["id"], "title": d["title"], "year": d["year"], "status": d["status"],
-        "poster": d["poster"], "url": drama_url(d), "eps": progress(d), "h": hue(d), "i": initial(d)} for d in res]}
+        "poster": poster_src(d["poster"], "card") or d["poster"], "url": drama_url(d),
+            "eps": progress(d), "h": hue(d), "i": initial(d)} for d in res]}
 
 
 def link_href(l: dict, d: dict, bot: str) -> str:

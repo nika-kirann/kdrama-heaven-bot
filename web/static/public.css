@@ -533,3 +533,46 @@ html[data-theme="light"] .install { background: rgba(255,255,255,.96); box-shado
   .reveal, .reveal.in { opacity: 1; transform: none; }
   .pst img { opacity: 1; }
 }
+
+/* ---- smoothness (perf): cheaper paint, same look on desktop ---- */
+/* Sticky header blur is a major source of scroll jank on phones. Use a solid bar. */
+@media (max-width: 800px), (hover: none) {
+  .hdr {
+    background: rgba(11,9,24,.94);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  html[data-theme="light"] .hdr {
+    background: rgba(243,240,250,.96);
+  }
+  .btn.ghost, .spill, .suggest, .ep-badge, .dhero .tab, .cw-x, .install {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+/* Blurred backdrops stay visually the same; isolate compositing to the visible image. */
+.bgimg { will-change: auto; }
+.slide.on .bgimg, .slide.on .hero-bg, .dhero .bgimg { will-change: transform; }
+.hero, .dhero { contain: layout style; }
+.install { contain: layout style; }
+.grid > .card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 360px;
+}
+@media (max-width: 800px), (hover: none) {
+  /* install bar is already nearly opaque; skip live backdrop blur over scrolling content */
+  .install {
+    background: rgba(23,19,45,.96);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  html[data-theme="light"] .install { background: rgba(255,255,255,.98); }
+  /* don't animate filter/box-shadow on touch (hover styles are already disabled) */
+  .card .pst img, .pst img { transition: opacity .35s var(--ease); }
+  /* Ken Burns on a full-bleed blur is costly on phones; a still blur looks the same */
+  .slide.on .hero-bg { animation: none; will-change: auto; }
+  html { scroll-behavior: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bgimg, .slide.on .bgimg, .slide.on .hero-bg, .dhero .bgimg { will-change: auto; }
+}

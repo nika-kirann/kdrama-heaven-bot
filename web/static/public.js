@@ -70,7 +70,7 @@
       box.innerHTML = res.map((r, i) =>
         '<a class="sug" role="option" href="' + esc(r.url) + '" data-i="' + i + '">' +
           '<div class="pst" style="--h:' + (+r.h || 270) + '"><span class="pst-ph">' + esc(r.i || (r.title || '?')[0].toUpperCase()) + '</span>' +
-          (r.poster ? '<img src="' + esc(r.poster) + '" alt="' + esc(r.title) + ' poster" loading="lazy" referrerpolicy="no-referrer" onload="this.classList.add(\'is-on\')" onerror="this.remove()">' : '') + '</div>' +
+          (r.poster ? '<img src="' + esc(r.poster) + '" alt="' + esc(r.title) + ' poster" width="400" height="600" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add(\'is-on\')" onerror="this.remove()">' : '') + '</div>' +
           '<div><b>' + hl(r.title, q) + '</b><small>' + esc([r.year, r.eps].filter(Boolean).join(' · ')) + '</small></div>' +
           '<span class="spill ' + (r.status === 'Completed' ? 'done' : 'live') + '"><i></i>' + esc(r.status) + '</span></a>'
       ).join('') + '<a class="sug-all" href="/search?q=' + encodeURIComponent(q) + '">See all results for “' + esc(q) + '”</a>';
@@ -80,8 +80,8 @@
       clearTimeout(timer);
       const q = inp.value.trim();
       if (q.length < 2) { close(); return; }
-      skel();
       timer = setTimeout(async () => {
+        skel();
         try {
           ctl && ctl.abort(); ctl = new AbortController();
           const r = await fetch('/api/search?q=' + encodeURIComponent(q), { signal: ctl.signal });
@@ -89,7 +89,7 @@
           const j = await r.json();
           if (inp.value.trim() === q) render(q, j.results || []);
         } catch (e) { /* aborted / offline */ }
-      }, 180);
+      }, 220);
     });
     inp.addEventListener('keydown', (e) => {
       const opts = $$('.sug:not(.skel)', box);
@@ -122,14 +122,23 @@
       cur = (n + slides.length) % slides.length;
       slides[cur].classList.add('on'); dots[cur] && dots[cur].classList.add('on');
     };
+    let onScreen = true;
     const auto = () => {
       clearInterval(t);
-      if (!reduceMotion() && slides.length > 1 && !document.hidden) t = setInterval(() => go(cur + 1), 7000);
+      if (!reduceMotion() && slides.length > 1 && !document.hidden && onScreen)
+        t = setInterval(() => go(cur + 1), 7000);
     };
     dots.forEach(d => d.addEventListener('click', () => { go(+d.dataset.go); auto(); }));
     hero.addEventListener('mouseenter', () => clearInterval(t));
     hero.addEventListener('mouseleave', auto);
     document.addEventListener('visibilitychange', auto);
+    if ('IntersectionObserver' in window) {
+      const ioHero = new IntersectionObserver((ents) => {
+        onScreen = ents.some(en => en.isIntersecting);
+        if (onScreen) auto(); else clearInterval(t);
+      }, { threshold: 0.15 });
+      ioHero.observe(hero);
+    }
     hero.addEventListener('touchstart', (e) => {
       if (e.changedTouches.length !== 1) return;
       startX = e.changedTouches[0].clientX;

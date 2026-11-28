@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import (UniqueConstraint, Boolean, DateTime, ForeignKey, Integer, String, Text,
+from sqlalchemy import (UniqueConstraint, Boolean, DateTime, ForeignKey, Index, Integer, String, Text,
                         create_engine, event, func, inspect, or_, select, text)
 from sqlalchemy.orm import (DeclarativeBase, Mapped, Session, mapped_column,
                             relationship, selectinload, sessionmaker)
@@ -20,6 +20,7 @@ class Base(DeclarativeBase):
 
 class Drama(Base):
     __tablename__ = "dramas"
+    __table_args__ = (Index("ix_dramas_deleted_updated", "deleted", "updated_at"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
     poster: Mapped[str | None] = mapped_column(String(500))  # Telegram file_id or URL
@@ -93,7 +94,7 @@ class Episode(Base):
     season_id: Mapped[int | None] = mapped_column(ForeignKey("seasons.id"), index=True)
     number: Mapped[int] = mapped_column(Integer)
     url: Mapped[str] = mapped_column(String(1000))  # legacy single link (kept = first link)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     drama: Mapped[Drama] = relationship(back_populates="episodes")
     season: Mapped[Season | None] = relationship(back_populates="episodes")
     links: Mapped[list["EpisodeLink"]] = relationship(
@@ -117,7 +118,7 @@ class EpisodeLink(Base):
     """One download/watch link for an episode in a given quality. kind: part | mirror"""
     __tablename__ = "episode_links"
     id: Mapped[int] = mapped_column(primary_key=True)
-    episode_id: Mapped[int] = mapped_column(ForeignKey("episodes.id"))
+    episode_id: Mapped[int] = mapped_column(ForeignKey("episodes.id"), index=True)
     quality: Mapped[str] = mapped_column(String(20), default="HD")
     url: Mapped[str] = mapped_column(String(1000))
     kind: Mapped[str] = mapped_column(String(10), default="part")
@@ -268,6 +269,19 @@ class Database:
                 with self.engine.begin() as c:
                     c.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typ}"))
         self._backfill_seasons()
+        self._ensure_indexes()
+
+    def _ensure_indexes(self):
+        """Add query indexes on existing SQLite files (create_all does not alter tables)."""
+        statements = (
+            "CREATE INDEX IF NOT EXISTS ix_dramas_deleted_updated ON dramas (deleted, updated_at)",
+            "CREATE INDEX IF NOT EXISTS ix_episodes_created_at ON episodes (created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_episode_links_episode_id ON episode_links (episode_id)",
+        )
+        with self.engine.begin() as c:
+            for sql in statements:
+                c.execute(text(sql))
+
 
     def _backfill_seasons(self):
         """Non-destructive: dramas with no seasons at all get Season 1 (legacy data).
