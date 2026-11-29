@@ -277,7 +277,7 @@ def test_posters_off_by_default_uses_title_tiles(web, tg_files):
     P.invalidate()
     for path in ("/", f"/drama/{d.id}", f"/drama/{h.id}"):
         body = raw(web, path)[2]
-        main = body.split("<main")[1]
+        main = body.split("<main")[1].split("</main>")[0]
         assert "<img" not in main and "background-image" not in main
         assert "/poster/" not in body and "img.example" not in body
         # polished tile: per-drama hue, big initial, title on the tile; gradient backdrop
@@ -358,7 +358,7 @@ def test_web_poster_url_rendered_directly_everywhere(web, tg_files):
     assert r["poster"] == url
     # a drama without one keeps the gradient tile
     pp = raw(web, f"/drama/{plain.id}")[2]
-    assert 'class="dbg ph" style="--h:' in pp and "<img" not in pp.split("<main")[1]
+    assert 'class="dbg ph" style="--h:' in pp and "<img" not in pp.split("<main")[1].split("</main>")[0]
 
 
 def test_web_poster_url_rejects_non_http_and_injection(web):
@@ -759,3 +759,66 @@ def test_resolve_status_and_featured_dramas():
     feat = P.featured_dramas(cat, 5)
     assert [d["id"] for d in feat] == [1, 6, 4, 3, 2]
     assert len(P.featured_dramas({"items": items[:2], "trending": []}, 5)) == 2
+
+
+def test_pwa_manifest_icons_service_worker_and_install_prompt(web):
+    from pathlib import Path
+    from PIL import Image
+    import io
+
+    seed(web.db)
+    st, hdrs, body = raw(web, "/")
+    assert st == 200
+    assert P.ASSET_V == "12"
+    assert 'rel="manifest" href="/manifest.webmanifest"' in body
+    assert 'name="apple-mobile-web-app-capable" content="yes"' in body
+    assert 'name="mobile-web-app-capable" content="yes"' in body
+    assert 'name="apple-mobile-web-app-title" content="Kdrama Heaven"' in body
+    assert 'name="apple-mobile-web-app-status-bar-style" content="black-translucent"' in body
+    assert 'id="install-bar"' in body and "Install app" in body
+    assert f"/static/icon-192.png?v={P.ASSET_V}" in body
+    assert f"/static/public.css?v={P.ASSET_V}" in body
+
+    st, hdrs, body = raw(web, "/manifest.webmanifest")
+    assert st == 200 and "application/manifest+json" in hdrs.get("Content-Type", "")
+    man = json.loads(body)
+    assert man["name"] == "Kdrama Heaven"
+    assert man["short_name"] == "Kdrama"
+    assert man["start_url"] == "/"
+    assert man["display"] == "standalone"
+    assert man["theme_color"] == "#0b0918" and man["background_color"] == "#0b0918"
+    sizes = {i["sizes"]: i for i in man["icons"]}
+    assert "192x192" in sizes and "512x512" in sizes
+    assert any(i.get("purpose") == "maskable" for i in man["icons"])
+
+    static = Path(__file__).resolve().parents[1] / "web" / "static"
+    for name, size in (("icon-192.png", 192), ("icon-512.png", 512), ("icon-maskable-512.png", 512)):
+        st, hdrs, _ = raw(web, f"/static/{name}?v={P.ASSET_V}")
+        assert st == 200 and "image/png" in hdrs.get("Content-Type", "")
+        im = Image.open(static / name)
+        assert im.size == (size, size)
+
+    st, hdrs, sw = raw(web, "/sw.js")
+    assert st == 200 and "javascript" in hdrs.get("Content-Type", "")
+    assert "kdh-static-v12" in sw
+    assert 'startsWith("/admin")' in sw and 'startsWith("/go/")' in sw and 'startsWith("/api/")' in sw
+    assert "network" in sw.lower() and "/offline" in sw
+    # HTML navigations must not be written into the cache (network-first, offline fallback only)
+    assert "cache.put(req" in sw  # static assets may be cached
+    assert "mode === \"navigate\"" in sw or "mode === 'navigate'" in sw
+
+    st, hdrs, off = raw(web, "/offline")
+    assert st == 200 and "You're offline" in off
+    assert 'name="robots" content="noindex,follow"' in off
+    assert 'rel="manifest" href="/manifest.webmanifest"' in off
+
+    js = raw(web, f"/static/public.js?v={P.ASSET_V}")[2]
+    assert "serviceWorker.register('/sw.js'" in js
+    assert "beforeinstallprompt" in js and "kdh-install-dismissed" in js
+    assert "Add to Home Screen" in js
+
+    # admin UI is not a PWA and does not register the service worker
+    login = raw(web, "/admin/login")[2]
+    assert "/manifest.webmanifest" not in login and "serviceWorker" not in login
+    assert 'id="install-bar"' not in login
+

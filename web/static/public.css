@@ -508,6 +508,24 @@ html[data-theme="light"] .skel-lines i {
   background-size: 200% 100%;
 }
 
+/* install-as-app prompt */
+.install { position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 60;
+  display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px;
+  background: rgba(23,19,45,.94); border: 1px solid var(--line2); border-radius: 16px;
+  box-shadow: 0 16px 40px -16px rgba(0,0,0,.7), 0 0 0 1px rgba(139,92,246,.12);
+  backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%);
+  max-width: 520px; margin: 0 auto; }
+.install[hidden] { display: none; }
+.install-icon { width: 40px; height: 40px; border-radius: 10px; flex: none; }
+.install-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.install-txt b { font-size: 13.5px; font-weight: 700; letter-spacing: -.01em; }
+.install-txt span { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.install-go { height: 36px; padding: 0 14px; font-size: 13px; border-radius: 10px; flex: none; }
+.install-go[hidden] { display: none; }
+.install-x { width: 36px; height: 36px; border-radius: 10px; flex: none; background: transparent; border-color: transparent; }
+.install-x:hover { background: rgba(167,139,250,.14); }
+html[data-theme="light"] .install { background: rgba(255,255,255,.96); box-shadow: 0 16px 40px -16px rgba(27,20,51,.28); }
+
 @media (hover: none) { .card:hover { transform: none; } .card:hover .pst { box-shadow: 0 16px 34px -16px rgba(0,0,0,.9); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

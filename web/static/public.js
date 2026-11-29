@@ -285,4 +285,53 @@
       }
     });
   }
+  // install-as-app: beforeinstallprompt on Chromium, iOS Share hint, remember dismiss
+  const INSTALL_KEY = 'kdh-install-dismissed';
+  const installBar = $('#install-bar');
+  const installGo = $('#install-go');
+  const installHint = $('#install-hint');
+  const standalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+  const installDismissed = () => { try { return localStorage.getItem(INSTALL_KEY) === '1'; } catch (e) { return false; } };
+  const hideInstall = () => { if (installBar) installBar.hidden = true; };
+  const dismissInstall = () => {
+    try { localStorage.setItem(INSTALL_KEY, '1'); } catch (e) { /* private mode */ }
+    hideInstall();
+  };
+  const showInstall = (mode) => {
+    if (!installBar || standalone() || installDismissed()) return;
+    if (mode === 'ios') {
+      if (installHint) installHint.textContent = 'Tap Share, then Add to Home Screen.';
+      if (installGo) installGo.hidden = true;
+    } else {
+      if (installHint) installHint.textContent = 'Add Kdrama Heaven to your home screen.';
+      if (installGo) installGo.hidden = false;
+    }
+    installBar.hidden = false;
+  };
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    showInstall('install');
+  });
+  window.addEventListener('appinstalled', () => { deferredPrompt = null; dismissInstall(); });
+  if (installGo) {
+    installGo.addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      try { await deferredPrompt.userChoice; } catch (e) { /* ignore */ }
+      deferredPrompt = null;
+      hideInstall();
+    });
+  }
+  const installX = $('#install-x');
+  if (installX) installX.addEventListener('click', dismissInstall);
+  if (isIOS && !standalone() && !installDismissed()) showInstall('ios');
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    });
+  }
 })();

@@ -379,9 +379,21 @@ class AdminHandler(BaseHTTPRequestHandler):
         if path == "/robots.txt":
             return self._send(200, P.robots_txt(_CTX),
                               "text/plain; charset=utf-8", "public, max-age=86400")
+        if path == "/manifest.webmanifest":
+            man = STATIC / "manifest.webmanifest"
+            if man.is_file():
+                return self._send(200, man.read_bytes(), "application/manifest+json",
+                                  "public, max-age=86400")
+        if path == "/sw.js":
+            sw = STATIC / "sw.js"
+            if sw.is_file():
+                return self._send(200, sw.read_bytes(), "application/javascript; charset=utf-8",
+                                  "no-cache")
         if "db" not in _CTX:
             return self._json(503, {"ok": False, "error": "starting"})
         try:
+            if path == "/offline":
+                return self._page(200, P.offline(_CTX, host))
             if path == "/sitemap.xml":
                 return self._send(200, P.sitemap_xml(_CTX),
                                   "application/xml; charset=utf-8", "public, max-age=3600")

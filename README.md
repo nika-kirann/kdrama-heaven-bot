@@ -1,6 +1,6 @@
 # kdrama_heaven bot 💜
 
-An all-in-one Telegram bot for running the **kdrama_heaven** channel: drama cards with posters and status badges, episode buttons, editing posts in place, browse and search, scheduled posts, a daily digest, and auto-cleanup.
+An all-in-one Telegram bot for running the **kdrama_heaven** channel: drama cards with posters and status badges, episode buttons, editing posts in place, browse and search, scheduled posts, an optional daily digest (off by default), and auto-cleanup.
 
 > **Content note:** the bot posts **metadata and links only**: poster, title, synopsis, genres, year, status, and the episode links you provide. It never downloads, uploads, or rips video files. **You, the admin, are responsible for only sharing content you have the rights to distribute.**
 
@@ -27,7 +27,8 @@ An all-in-one Telegram bot for running the **kdrama_heaven** channel: drama card
 | `CHANNEL_ID` | `@kdrama_heaven` | channel @username or -100 id |
 | `ADMIN_IDS` | (empty) | comma-separated admin user ids |
 | `TIMEZONE` | `Asia/Kolkata` | used for schedules, the digest, and "today" |
-| `DAILY_DIGEST_TIME` | `10:00` | daily "New episodes today" post |
+| `DAILY_DIGEST` | `0` | set to `1` to post the daily "New episodes today" digest to the channel |
+| `DAILY_DIGEST_TIME` | `10:00` | time for that digest, in `TIMEZONE` (only used when `DAILY_DIGEST=1`) |
 | `CLEANUP_DAYS` | `7` | age after which service notices are deleted |
 | `CLEANUP_TIME` | `03:30` | daily auto-cleanup time |
 | `DATABASE_URL` | `sqlite:///kdrama.db` | SQLAlchemy URL (relative paths resolve to the app dir; Docker uses `/tmp/kdrama.db`) |
@@ -51,7 +52,7 @@ An all-in-one Telegram bot for running the **kdrama_heaven** channel: drama card
 - `/delete <title|id>`: deletes the drama and its channel post.
 - `/list` (paginated), `/stats`
 - `/schedule <title|id|-> YYYY-MM-DD HH:MM <text>`: times are IST. Related: `/schedules`, `/unschedule <id>`.
-- `/cleanup`, `/digest` (post the digest now), `/admin` (help)
+- `/cleanup`, `/digest` (post the "New episodes today" digest now; the automatic 10:00 post is off unless `DAILY_DIGEST=1`), `/admin` (help)
 
 **Everyone:**
 - `/start` and `/browse` open a menu with Search, Latest, Ongoing, Completed, Top genres, and Request drama.

@@ -43,8 +43,9 @@ def queue_schedule(job_queue, sc) -> None:
 def setup_jobs(app: Application) -> None:
     cfg, db = app.bot_data["cfg"], app.bot_data["db"]
     jq = app.job_queue
-    hh, mm = parse_hhmm(cfg.daily_digest_time)
-    jq.run_daily(_digest_job, time=time(hh, mm, tzinfo=cfg.tz), name="daily_digest")
+    if getattr(cfg, "daily_digest", False):
+        hh, mm = parse_hhmm(cfg.daily_digest_time)
+        jq.run_daily(_digest_job, time=time(hh, mm, tzinfo=cfg.tz), name="daily_digest")
     ch, cm = parse_hhmm(cfg.cleanup_time)
     jq.run_daily(_cleanup_job, time=time(ch, cm, tzinfo=cfg.tz), name="daily_cleanup")
     th, tm = parse_hhmm(cfg.countdown_time)
@@ -57,4 +58,5 @@ def setup_jobs(app: Application) -> None:
     for sc in pending:
         queue_schedule(jq, sc)
     log.info("Jobs ready: digest %s, cleanup %s %s, %d pending schedules restored",
-             cfg.daily_digest_time, cfg.cleanup_time, cfg.timezone, len(pending))
+             (cfg.daily_digest_time if getattr(cfg, "daily_digest", False) else "off"),
+             cfg.cleanup_time, cfg.timezone, len(pending))

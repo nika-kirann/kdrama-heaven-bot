@@ -20,7 +20,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from . import html as H
 
 log = logging.getLogger(__name__)
-ASSET_V = "11"
+ASSET_V = "12"
 CACHE_TTL = 60.0
 SITEMAP_TTL = 3600.0
 CATALOG_MAX = 3000       # dramas kept in the single cached snapshot (bounded memory)
@@ -600,6 +600,11 @@ def page(ctx, *, title: str, body: str, desc: str = "", image: str | None = None
 <title>{e(full_title)}</title>
 <meta name="description" content="{e(desc[:300])}">{robots_tag}{verify_tag}
 <meta name="theme-color" content="#0b0918" id="theme-color">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kdrama Heaven">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
 <script>(function(){{try{{var t=localStorage.getItem('kdh-theme');if(t==='light'){{document.documentElement.setAttribute('data-theme','light');var m=document.getElementById('theme-color');if(m)m.setAttribute('content','#f3f0fa');}}}}catch(e){{}}}})();</script>
 <link rel="canonical" href="{e(canon + path)}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="{SITE_NAME}">
@@ -608,6 +613,7 @@ def page(ctx, *, title: str, body: str, desc: str = "", image: str | None = None
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{e(full_title)}"><meta name="twitter:description" content="{e(desc[:300])}">
 <link rel="icon" href="/static/favicon-32.png?v={ASSET_V}" type="image/png" sizes="32x32"><link rel="icon" href="/favicon.ico?v={ASSET_V}" sizes="any"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={ASSET_V}" sizes="180x180">
+<link rel="icon" href="/static/icon-192.png?v={ASSET_V}" type="image/png" sizes="192x192">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
 <link rel="stylesheet" href="/static/public.css?v={ASSET_V}">
@@ -641,6 +647,15 @@ def page(ctx, *, title: str, body: str, desc: str = "", image: str | None = None
   <p class="ftr-note">kdrama_heaven lists links shared on our Telegram channel. © {datetime.now().year} kdrama_heaven</p>
 </footer>
 <script>(function(){{try{{var v=JSON.parse(localStorage.getItem('kdh-continue')||'[]');if(!Array.isArray(v)||!v.length)return;var s=document.getElementById('continue'),t=document.getElementById('continue-track');if(!s||!t)return;s.hidden=false;var n=Math.min(v.length,6),h='';while(n--)h+='<article class="card skel-card" aria-hidden="true"><div class="pst"></div><div class="card-body"><i></i><i></i></div></article>';t.innerHTML=h;}}catch(e){{}}}})();</script>
+<div class="install" id="install-bar" hidden>
+  <img class="install-icon" src="/static/icon-192.png?v={ASSET_V}" alt="" width="40" height="40">
+  <div class="install-txt">
+    <b>Install app</b>
+    <span id="install-hint">Add Kdrama Heaven to your home screen.</span>
+  </div>
+  <button type="button" class="btn pri install-go" id="install-go">Install</button>
+  <button type="button" class="icon-b install-x" id="install-x" aria-label="Dismiss">{ic("x")}</button>
+</div>
 <script src="/static/public.js?v={ASSET_V}" defer></script>
 </body></html>"""
 
@@ -937,6 +952,17 @@ def not_found(ctx, host: str = "") -> str:
       <a class="btn ghost" href="/">Back to home</a>
     </div>"""
     return page(ctx, title="Page not found", body=body, path="/404", host=host,
+                robots="noindex,follow")
+
+
+def offline(ctx, host: str = "") -> str:
+    body = f"""<div class="wrap nf">
+      <div class="nf-code">Offline</div>
+      <h1>You're offline</h1>
+      <p class="muted">This page is not available without a connection. Check your network and try again.</p>
+      <a class="btn pri" href="/">Back to home</a>
+    </div>"""
+    return page(ctx, title="You're offline", body=body, path="/offline", host=host,
                 robots="noindex,follow")
 
 

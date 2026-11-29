@@ -173,6 +173,11 @@ def test_api_stats_requires_admin_and_returns_payload(web):
 
 def test_dashboard_renders_advanced_live_stats(web):
     d1, d2, _ = _seed(web.db)
+    # Upcoming is computed against the real clock (not the mocked NOW used for aggregates).
+    future = (datetime.now(TZ).date() + timedelta(days=21))
+    web.db.update_drama(d2.id, next_ep_date=future.isoformat())
+    web.db.invalidate_live_stats()
+    pretty = future.strftime("%B ") + str(future.day) + future.strftime(", %Y")
     web.login_password()
     st, body, _ = web.open("/admin")
     assert st == 200
@@ -181,7 +186,7 @@ def test_dashboard_renders_advanced_live_stats(web):
     assert "stats-pre" not in body
     assert f"admin.css?v={H.ASSET_V}" in body and f"admin.js?v={H.ASSET_V}" in body
     assert "When Life Gives You Tangerines" in body
-    assert "November 21, 2026" in body
+    assert pretty in body
     assert "in 5 days" not in body and "in 6 days" not in body
     # title style: no NAME (YEAR) in upcoming / top lists (year may still appear in Recent dramas)
     assert "When Life Gives You Tangerines (2025)" not in body

@@ -213,10 +213,8 @@ async def test_schedules_persist_and_restore(env):
     past = env.db.add_schedule(utcnow() - timedelta(hours=2), "missed while offline")
     jobs.setup_jobs(env.app)
     names = {j.name for j in env.app.job_queue.jobs()}
-    assert {"daily_digest", "daily_cleanup", f"schedule:{sc.id}", f"schedule:{past.id}"} <= names
-    digest = env.app.job_queue.get_jobs_by_name("daily_digest")[0]
-    nt = digest.trigger if hasattr(digest, "trigger") else digest.job.trigger
-    assert "hour='10'" in repr(nt) and "Asia/Kolkata" in repr(nt)
+    assert {"daily_cleanup", f"schedule:{sc.id}", f"schedule:{past.id}"} <= names
+    assert "daily_digest" not in names  # off by default; use DAILY_DIGEST=1 to enable
 
 
 async def test_schedule_past_rejected(env):
@@ -229,6 +227,22 @@ async def test_daily_digest(env):
     msg = await env.svc.daily_digest()
     t = env.req.of("sendMessage")[-1]["text"]
     assert msg and "New episodes today" in t and "EP 1–3" in t
+    assert env.req.of("sendMessage")[-1]["chat_id"] == CHANNEL
+
+
+async def test_daily_digest_job_off_by_default(env):
+    assert env.cfg.daily_digest is False
+    jobs.setup_jobs(env.app)
+    assert not env.app.job_queue.get_jobs_by_name("daily_digest")
+
+
+async def test_daily_digest_job_opt_in(env):
+    env.cfg.daily_digest = True
+    env.cfg.daily_digest_time = "10:00"
+    jobs.setup_jobs(env.app)
+    digest = env.app.job_queue.get_jobs_by_name("daily_digest")[0]
+    nt = digest.trigger if hasattr(digest, "trigger") else digest.job.trigger
+    assert "hour='10'" in repr(nt) and "Asia/Kolkata" in repr(nt)
 
 
 # ---------- cleanup ----------

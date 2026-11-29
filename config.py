@@ -39,6 +39,8 @@ class Config:
     admin_ids: set = field(default_factory=lambda: _ids(os.getenv("ADMIN_IDS", "")))
     timezone: str = field(default_factory=lambda: os.getenv("TIMEZONE", "Asia/Kolkata"))
     daily_digest_time: str = field(default_factory=lambda: os.getenv("DAILY_DIGEST_TIME", "10:00"))
+    # Off by default: the 10:00 IST "New episodes today" channel post. /digest still posts it manually.
+    daily_digest: bool = field(default_factory=lambda: os.getenv("DAILY_DIGEST", "0").strip().lower() not in {"0", "false", "no", "off"})
     cleanup_days: int = field(default_factory=lambda: int(os.getenv("CLEANUP_DAYS", "7")))
     cleanup_time: str = field(default_factory=lambda: os.getenv("CLEANUP_TIME", "03:30"))
     database_url: str = field(default_factory=lambda: _db_url(os.getenv("DATABASE_URL", "sqlite:///kdrama.db")))
