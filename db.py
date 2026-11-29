@@ -665,27 +665,50 @@ class Database:
     def mark_deleted(self, drama_id: int) -> None:
         self.update_drama(drama_id, deleted=True)
 
+    def _drama_catalog_rows(self, s, *filters, order: str = "latest",
+                            offset: int = 0, limit: int = 10) -> tuple[list[Drama], int]:
+        """One query for dramas + click totals (no N+1), plus selectinload for seasons/episodes."""
+        click_sub = (
+            select(Click.drama_id, func.count(Click.id).label("c"))
+            .group_by(Click.drama_id).subquery()
+        )
+        where = (Drama.deleted.is_(False), *filters)
+        total = int(s.scalar(select(func.count(Drama.id)).where(*where)) or 0)
+        q = (select(Drama, func.coalesce(click_sub.c.c, 0).label("clicks"))
+             .options(selectinload(Drama.episodes),
+                      selectinload(Drama.seasons).selectinload(Season.episodes))
+             .outerjoin(click_sub, click_sub.c.drama_id == Drama.id)
+             .where(*where))
+        if order in {"clicked", "clicks", "popular"}:
+            q = q.order_by(func.coalesce(click_sub.c.c, 0).desc(), func.lower(Drama.title), Drama.id)
+        elif order in {"az", "title", "alpha"}:
+            q = q.order_by(func.lower(Drama.title), Drama.id)
+        else:
+            q = q.order_by(Drama.updated_at.desc(), Drama.id)
+        rows = s.execute(q.offset(offset).limit(limit)).unique().all()
+        out: list[Drama] = []
+        for d, c in rows:
+            d.click_count = int(c or 0)
+            out.append(d)
+        return out, total
+
     def list_dramas(self, status: str | None = None, genre: str | None = None,
                     offset: int = 0, limit: int = 10, order: str = "latest") -> tuple[list[Drama], int]:
+        filters = []
+        if status:
+            filters.append(Drama.status == status)
+        if genre:
+            filters.append(Drama.genres.ilike(f"%{genre}%"))
         with self.session() as s:
-            q = select(Drama).options(selectinload(Drama.episodes), selectinload(Drama.seasons).selectinload(Season.episodes)).where(Drama.deleted.is_(False))
-            if status:
-                q = q.where(Drama.status == status)
-            if genre:
-                q = q.where(Drama.genres.ilike(f"%{genre}%"))
-            total = s.scalar(select(func.count()).select_from(q.subquery()))
-            q = q.order_by(Drama.updated_at.desc() if order == "latest" else Drama.title)
-            return list(s.scalars(q.offset(offset).limit(limit))), total
+            return self._drama_catalog_rows(s, *filters, order=order, offset=offset, limit=limit)
 
-    def search(self, text: str, offset: int = 0, limit: int = 10) -> tuple[list[Drama], int]:
+    def search(self, text: str, offset: int = 0, limit: int = 10, order: str = "title") -> tuple[list[Drama], int]:
         text = text.strip()
         with self.session() as s:
             cond = or_(Drama.title.ilike(f"%{text}%"), Drama.genres.ilike(f"%{text}%"))
             if text.isdigit():
                 cond = or_(cond, Drama.year == int(text))
-            q = select(Drama).options(selectinload(Drama.episodes), selectinload(Drama.seasons).selectinload(Season.episodes)).where(Drama.deleted.is_(False), cond)
-            total = s.scalar(select(func.count()).select_from(q.subquery()))
-            return list(s.scalars(q.order_by(Drama.title).offset(offset).limit(limit))), total
+            return self._drama_catalog_rows(s, cond, order=order, offset=offset, limit=limit)
 
     def top_genres(self, n: int = 8) -> list[tuple[str, int]]:
         counts: dict[str, int] = {}
@@ -841,6 +864,15 @@ class Database:
                 "posts_today": int(s.scalar(select(func.count(Post.id)).where(Post.created_at >= today_start)) or 0),
                 "pending_schedules": int(s.scalar(select(func.count(Schedule.id)).where(Schedule.status == "pending")) or 0),
             }
+            week_start = today_start - timedelta(days=6)
+            totals["clicks_today"] = int(s.scalar(select(func.count(Click.id)).where(Click.created_at >= today_start)) or 0)
+            totals["clicks_7d"] = int(s.scalar(select(func.count(Click.id)).where(Click.created_at >= week_start)) or 0)
+            totals["uploads_today"] = int(s.scalar(
+                select(func.count(Episode.id)).join(Drama, Drama.id == Episode.drama_id)
+                .where(Episode.created_at >= today_start, alive)) or 0)
+            totals["uploads_7d"] = int(s.scalar(
+                select(func.count(Episode.id)).join(Drama, Drama.id == Episode.drama_id)
+                .where(Episode.created_at >= week_start, alive)) or 0)
 
             deltas = {}
             for key, since in ago.items():
@@ -887,6 +919,22 @@ class Database:
                 rows = s.execute(q.group_by(Drama.id).order_by(text("c DESC")).limit(n)).all()
                 return [{"id": i, "title": t, "clicks": int(c)} for i, t, c in rows]
 
+            def top_clicked_episodes(since=None, n=8):
+                q = (select(Drama.id, Drama.title, Click.season, Click.episode, func.count(Click.id).label("c"))
+                     .join(Drama, Drama.id == Click.drama_id).where(alive))
+                if since is not None:
+                    q = q.where(Click.created_at >= since)
+                rows = s.execute(
+                    q.group_by(Drama.id, Drama.title, Click.season, Click.episode)
+                    .order_by(text("c DESC"), Drama.title, Click.episode).limit(n)
+                ).all()
+                out = []
+                for i, title, sea, ep, c in rows:
+                    label = f"{title} · S{sea} Ep {ep}" if sea else f"{title} · Ep {ep}"
+                    out.append({"id": i, "title": title, "label": label,
+                                "season": sea, "episode": int(ep), "clicks": int(c)})
+                return out
+
             def top_qualities(since=None, n=4):
                 q = select(Click.quality, func.count(Click.id).label("c"))
                 if since is not None:
@@ -916,6 +964,7 @@ class Database:
 
             top_clicked_7d = top_clicked(ago["7d"])
             top_clicked_all = top_clicked()
+            top_clicked_episodes_7d = top_clicked_episodes(ago["7d"])
             top_qualities_7d = top_qualities(ago["7d"])
             top_qualities_all = top_qualities()
 
@@ -946,6 +995,7 @@ class Database:
             "series": series,
             "top_clicked_7d": top_clicked_7d,
             "top_clicked_all": top_clicked_all,
+            "top_clicked_episodes_7d": top_clicked_episodes_7d,
             "top_followed": top_followed,
             "top_qualities_7d": top_qualities_7d,
             "top_qualities_all": top_qualities_all,

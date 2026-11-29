@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 import html as _h
 
-ASSET_V = "12"
+ASSET_V = "13"
 
 _FONT = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
          '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
@@ -99,8 +100,9 @@ def sparkline_svg(values, w: int = 120, h: int = 36, cls: str = "spark") -> str:
             f'<polyline class="spark-line" fill="none" points="{line}"/></svg>')
 
 
-def bar_chart_svg(days: list, values: list, w: int = 640, h: int = 148) -> str:
-    """30-day bar chart with first/mid/last date labels and hover titles."""
+def bar_chart_svg(days: list, values: list, w: int = 640, h: int = 148, *,
+                  weekday: bool = False, aria: str = "Activity last 30 days") -> str:
+    """Bar chart with first/mid/last date labels (or weekday labels when weekday=True)."""
     vals = [max(0, int(v or 0)) for v in (values or [])]
     labels = list(days or [])
     n = max(len(vals), 1)
@@ -111,7 +113,7 @@ def bar_chart_svg(days: list, values: list, w: int = 640, h: int = 148) -> str:
     mx = max(vals + [1])
     pad_t, pad_b, pad_x = 8, 22, 2
     inner_h = h - pad_t - pad_b
-    gap = 2.0
+    gap = 2.0 if n > 10 else 6.0
     bw = max(1.4, (w - 2 * pad_x - gap * (n - 1)) / n)
     bars = []
     for i, (day, v) in enumerate(zip(labels, vals)):
@@ -128,17 +130,33 @@ def bar_chart_svg(days: list, values: list, w: int = 640, h: int = 148) -> str:
             f'<title>{e(day)}: {v}</title></rect>'
         )
 
-    def lab(i):
+    def tick(raw: str) -> str:
+        if weekday and raw:
+            try:
+                y, m, d = (int(x) for x in raw.split("-")[:3])
+                return date(y, m, d).strftime("%a")
+            except (TypeError, ValueError):
+                pass
+        return raw[5:] if raw and len(raw) >= 7 else (raw or "")
+
+    def lab(i, force_middle=False):
         if not labels[i]:
             return ""
         x = pad_x + i * (bw + gap) + bw / 2
-        anchor = "start" if i == 0 else ("end" if i == n - 1 else "middle")
-        return f'<text class="bar-lab" x="{x:.1f}" y="{h - 6}" text-anchor="{anchor}">{e(labels[i][5:])}</text>'
+        if force_middle or (weekday and n <= 8):
+            anchor = "middle"
+        else:
+            anchor = "start" if i == 0 else ("end" if i == n - 1 else "middle")
+        return (f'<text class="bar-lab" x="{x:.1f}" y="{h - 6}" text-anchor="{anchor}">'
+                f'{e(tick(labels[i]))}</text>')
 
-    mid = n // 2
-    labels_svg = lab(0) + lab(mid) + lab(n - 1)
+    if weekday and n <= 8:
+        labels_svg = "".join(lab(i, True) for i in range(n))
+    else:
+        mid = n // 2
+        labels_svg = lab(0) + lab(mid) + lab(n - 1)
     return (f'<svg class="bars" viewBox="0 0 {w} {h}" width="100%" height="{h}" '
-            f'preserveAspectRatio="none" role="img" aria-label="Activity last 30 days">'
+            f'preserveAspectRatio="none" role="img" aria-label="{e(aria)}">'
             f'{"".join(bars)}{labels_svg}</svg>')
 
 
@@ -172,7 +190,7 @@ def _rank_list(rows: list, count_key: str, empty: str) -> str:
     for i, r in enumerate(rows, 1):
         n = int(r.get(count_key) or 0)
         pct = max(4, int(n * 100 / mx))
-        title = e(r.get("title") or r.get("quality") or "—")
+        title = e(r.get("label") or r.get("title") or r.get("quality") or "—")
         hid = r.get("id")
         label = f'<a href="/admin/drama/{int(hid)}">{title}</a>' if hid else f'<span>{title}</span>'
         items.append(
@@ -213,6 +231,35 @@ _ACTIVITY_METRICS = (
     ("requests", "Requests"),
     ("reports", "Reports"),
 )
+
+
+
+def overview_block(data: dict) -> str:
+    """Cleaner dashboard hero: four key cards + a 7-day clicks chart."""
+    t = data.get("totals") or {}
+    series = data.get("series") or {}
+    days7 = list(series.get("days") or [])[-7:]
+    clicks7 = list(series.get("clicks") or [])[-7:]
+    if len(clicks7) < len(days7):
+        clicks7 = [0] * (len(days7) - len(clicks7)) + clicks7
+    chart = bar_chart_svg(days7, clicks7, w=640, h=132, weekday=True, aria="Clicks last 7 days")
+    cards = "".join([
+        live_stat_card("dramas", "Total dramas", t.get("dramas", 0), "film", "purple"),
+        live_stat_card("episodes", "Episodes", t.get("episodes", 0), "tv", "pink"),
+        live_stat_card("clicks_today", "Today's clicks", t.get("clicks_today", 0), "bolt", "cyan",
+                       sub=f'{int(t.get("clicks_7d") or 0)} this week'),
+        live_stat_card("uploads_today", "New uploads today", t.get("uploads_today", 0), "sparkle", "gold",
+                       sub=f'{int(t.get("uploads_7d") or 0)} this week'),
+    ])
+    return (
+        f'<div class="overview" id="overview">'
+        f'<div class="stats overview-stats">{cards}</div>'
+        f'<div class="card week-clicks">'
+        f'<div class="card-head"><div class="card-ic">{icon("bolt")}</div>'
+        f'<div><h2>Clicks this week</h2>'
+        f'<p class="muted">Last 7 days · counted from /go/ link clicks</p></div></div>'
+        f'<div class="bar-wrap" data-week-chart>{chart}</div></div></div>'
+    )
 
 
 def live_stats_section(data: dict) -> str:
@@ -261,8 +308,12 @@ def live_stats_section(data: dict) -> str:
              f'<span>Follows <b>{follows}</b></span>'
              f'<span>Pending schedules <b>{sched}</b></span></div>')
     tz = e(data.get("tz") or "")
+    overview = overview_block(data)
+    top_eps = _rank_list(data.get("top_clicked_episodes_7d") or [], "clicks",
+                         "No episode clicks in the last 7 days.")
     return (
         f'<section class="live-stats" id="live-stats" data-default-metric="{e(default)}">'
+        f'{overview}'
         f'<div class="live-head"><div class="live-title">'
         f'<span class="live-pulse" title="Live" aria-hidden="true"><i></i></span>'
         f'<h2>Live stats</h2>'
@@ -279,10 +330,14 @@ def live_stats_section(data: dict) -> str:
         f'<div class="card"><div class="card-head"><div class="card-ic gold">{icon("clock")}</div>'
         f'<div><h2>Upcoming episodes</h2><p class="muted">Next air date · full date, not a countdown</p></div></div>'
         f'<div data-upcoming>{_upcoming_list(data.get("upcoming") or [])}</div></div></div>'
-        f'<div class="live-grid three">'
+        f'<div class="live-grid" id="top-content">'
         f'<div class="card"><div class="card-head"><div class="card-ic pink">{icon("bolt")}</div>'
-        f'<div><h2>Top clicked</h2><p class="muted">Last 7 days</p></div></div>'
+        f'<div><h2>Top clicked</h2><p class="muted">Dramas · last 7 days</p></div></div>'
         f'<div data-top-clicked>{_rank_list(data.get("top_clicked_7d") or [], "clicks", "No clicks in the last 7 days.")}</div></div>'
+        f'<div class="card"><div class="card-head"><div class="card-ic">{icon("tv")}</div>'
+        f'<div><h2>Top episodes</h2><p class="muted">Last 7 days</p></div></div>'
+        f'<div data-top-episodes>{top_eps}</div></div></div>'
+        f'<div class="live-grid three">'
         f'<div class="card"><div class="card-head"><div class="card-ic">{icon("star")}</div>'
         f'<div><h2>Most followed</h2><p class="muted">All time</p></div></div>'
         f'<div data-top-followed>{_rank_list(data.get("top_followed") or [], "followers", "No followers yet.")}</div></div>'
@@ -372,8 +427,49 @@ def layout(title: str, body: str, *, nav: str = "dashboard", admin_id: int | Non
   </main>
   <footer class="foot">kdrama_heaven admin · signed in as {e(admin_id) if admin_id else '—'}</footer>
 </div>
+{confirm_modal()}
 <script src="/admin/static/admin.js?v={ASSET_V}"></script>
 </body></html>"""
+
+
+
+def confirm_modal() -> str:
+    """Styled delete-confirm dialog; JS opens it, native confirm() is the fallback."""
+    return (
+        '<div class="confirm-modal" id="confirm-modal" hidden>'
+        '<div class="confirm-backdrop" data-confirm-cancel></div>'
+        '<div class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">'
+        '<div class="confirm-ic">' + icon("alert") + '</div>'
+        '<h3 id="confirm-title">Please confirm</h3>'
+        '<p class="confirm-text" id="confirm-text"></p>'
+        '<div class="confirm-actions">'
+        '<button type="button" class="btn secondary" data-confirm-cancel>Cancel</button>'
+        '<button type="button" class="btn danger" id="confirm-ok">Yes, delete</button>'
+        '</div></div></div>'
+    )
+
+
+def confirm_delete_page(*, title: str, message: str, action: str, fields: dict,
+                        cancel_href: str) -> str:
+    """No-JS fallback: a confirm form that re-posts with confirmed=1 and the same CSRF."""
+    hidden = []
+    for k, v in fields.items():
+        if k in {"confirmed", "confirm"} or v is None:
+            continue
+        hidden.append(f'<input type="hidden" name="{e(k)}" value="{e(v)}">')
+    hidden.append('<input type="hidden" name="confirmed" value="1">')
+    return (
+        f'{page_head(e(title), e(message), back=cancel_href)}'
+        f'<div class="card confirm-card" id="confirm-page">'
+        f'<div class="confirm-ic">{icon("alert")}</div>'
+        f'<h2>{e(title)}</h2>'
+        f'<p>{e(message)}</p>'
+        f'<form method="post" action="{e(action)}" class="confirm-actions">'
+        f'{"".join(hidden)}'
+        f'<a class="btn secondary" href="{e(cancel_href)}">Cancel</a>'
+        f'<button class="btn danger" type="submit">Yes, delete</button>'
+        f'</form></div>'
+    )
 
 
 def login_page(*, has_password: bool, flash_msg: str | None = None, flash_kind: str = "err",

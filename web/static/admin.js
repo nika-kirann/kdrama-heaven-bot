@@ -48,11 +48,69 @@ document.querySelectorAll('.tabs button').forEach(btn => {
     if (pass) pass.hidden = tab !== 'password';
   });
 });
-document.querySelectorAll('[data-confirm]').forEach(el => {
-  el.addEventListener('click', (ev) => {
-    if (!confirm(el.getAttribute('data-confirm'))) ev.preventDefault();
+(function confirmDeletes() {
+  const modal = document.getElementById('confirm-modal');
+  const textEl = document.getElementById('confirm-text');
+  const okBtn = document.getElementById('confirm-ok');
+
+  function nativeAsk(msg) {
+    try { return Promise.resolve(window.confirm(msg)); }
+    catch (err) { return Promise.resolve(false); }
+  }
+
+  function ask(msg) {
+    if (!modal || typeof modal.removeAttribute !== 'function') return nativeAsk(msg);
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        modal.setAttribute('hidden', '');
+        document.body.classList.remove('confirm-open');
+        document.removeEventListener('keydown', onKey);
+        resolve(!!ok);
+      };
+      const onKey = (ev) => { if (ev.key === 'Escape') finish(false); };
+      if (textEl) textEl.textContent = msg || 'Delete this? This cannot be undone.';
+      modal.removeAttribute('hidden');
+      document.body.classList.add('confirm-open');
+      document.addEventListener('keydown', onKey);
+      modal.querySelectorAll('[data-confirm-cancel]').forEach(btn => {
+        btn.onclick = () => finish(false);
+      });
+      if (okBtn) okBtn.onclick = () => finish(true);
+      if (okBtn) okBtn.focus();
+    });
+  }
+
+  function markConfirmed(form) {
+    let inp = form.querySelector('input[name="confirmed"]');
+    if (!inp) {
+      inp = document.createElement('input');
+      inp.type = 'hidden';
+      inp.name = 'confirmed';
+      form.appendChild(inp);
+    }
+    inp.value = '1';
+    form.dataset.confirmed = '1';
+  }
+
+  document.querySelectorAll('form').forEach(form => {
+    const trigger = form.querySelector('[data-confirm]');
+    if (!trigger) return;
+    form.addEventListener('submit', (ev) => {
+      if (form.dataset.confirmed === '1') return;
+      ev.preventDefault();
+      const msg = trigger.getAttribute('data-confirm') || 'Delete this? This cannot be undone.';
+      ask(msg).then(ok => {
+        if (!ok) return;
+        markConfirmed(form);
+        if (typeof form.requestSubmit === 'function') form.requestSubmit(trigger);
+        else form.submit();
+      });
+    });
   });
-});
+})();
 
 function wireQualityButtons(root) {
   function makeRow(q, name, kindLabel, n, removable) {
@@ -325,15 +383,18 @@ function wireQualityButtons(root) {
       '"/><polyline class="spark-line" fill="none" points="' + line + '"/></svg>';
   }
 
-  function barChart(days, values, w, h) {
+  function barChart(days, values, w, h, opts) {
+    opts = opts || {};
     w = w || 640; h = h || 148;
+    const weekday = !!opts.weekday;
+    const aria = opts.aria || 'Activity last 30 days';
     const vals = (values || []).map(v => Math.max(0, +v || 0));
     const labels = days || [];
     const n = Math.max(vals.length, 1);
     const mx = Math.max.apply(null, vals.concat([1]));
     const padT = 8, padB = 22, padX = 2;
     const innerH = h - padT - padB;
-    const gap = 2;
+    const gap = (weekday && n <= 8) ? 6 : 2;
     const bw = Math.max(1.4, (w - 2 * padX - gap * (n - 1)) / n);
     let bars = '';
     for (let i = 0; i < n; i++) {
@@ -349,17 +410,34 @@ function wireQualityButtons(root) {
         '" width="' + bw.toFixed(2) + '" height="' + ht.toFixed(2) + '" rx="1.4"><title>' +
         esc(day) + ': ' + v + '</title></rect>';
     }
-    function lab(i) {
+    function tick(raw) {
+      if (weekday && raw) {
+        const parts = String(raw).split('-');
+        if (parts.length >= 3) {
+          const dt = new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2]));
+          if (!isNaN(dt)) return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dt.getUTCDay()];
+        }
+      }
+      return (raw || '').slice(5);
+    }
+    function lab(i, middle) {
       if (!labels[i]) return '';
       const x = padX + i * (bw + gap) + bw / 2;
-      const anchor = i === 0 ? 'start' : (i === n - 1 ? 'end' : 'middle');
+      let anchor = 'middle';
+      if (!middle) anchor = i === 0 ? 'start' : (i === n - 1 ? 'end' : 'middle');
       return '<text class="bar-lab" x="' + x.toFixed(1) + '" y="' + (h - 6) +
-        '" text-anchor="' + anchor + '">' + esc((labels[i] || '').slice(5)) + '</text>';
+        '" text-anchor="' + anchor + '">' + esc(tick(labels[i])) + '</text>';
     }
-    const mid = Math.floor(n / 2);
+    let labs = '';
+    if (weekday && n <= 8) {
+      for (let i = 0; i < n; i++) labs += lab(i, true);
+    } else {
+      const mid = Math.floor(n / 2);
+      labs = lab(0) + lab(mid) + lab(n - 1);
+    }
     return '<svg class="bars" viewBox="0 0 ' + w + ' ' + h + '" width="100%" height="' + h +
-      '" preserveAspectRatio="none" role="img" aria-label="Activity last 30 days">' +
-      bars + lab(0) + lab(mid) + lab(n - 1) + '</svg>';
+      '" preserveAspectRatio="none" role="img" aria-label="' + esc(aria) + '">' +
+      bars + labs + '</svg>';
   }
 
   function esc(s) {
@@ -382,7 +460,7 @@ function wireQualityButtons(root) {
     return '<ol class="rank-list">' + rows.map((r, i) => {
       const n = +r[countKey] || 0;
       const pct = Math.max(4, Math.round(n * 100 / mx));
-      const title = esc(r.title || r.quality || '—');
+      const title = esc(r.label || r.title || r.quality || '—');
       const label = r.id
         ? '<a href="/admin/drama/' + (+r.id) + '">' + title + '</a>'
         : '<span>' + title + '</span>';
@@ -428,12 +506,23 @@ function wireQualityButtons(root) {
     const series = d.series || {};
     const numbers = {
       dramas: t.dramas, ongoing: t.ongoing, completed: t.completed, episodes: t.episodes,
-      users: t.users, requests: t.requests, reports_open: t.reports_open, clicks: t.clicks
+      users: t.users, requests: t.requests, reports_open: t.reports_open, clicks: t.clicks,
+      clicks_today: t.clicks_today, uploads_today: t.uploads_today
     };
     Object.keys(numbers).forEach(k => {
-      const el = root.querySelector('[data-n="' + k + '"]');
-      if (el && numbers[k] != null) el.textContent = numbers[k];
+      if (numbers[k] == null) return;
+      root.querySelectorAll('[data-n="' + k + '"]').forEach(el => { el.textContent = numbers[k]; });
     });
+    const upSub = root.querySelector('[data-sub="uploads_today"]');
+    if (upSub) upSub.textContent = (t.uploads_7d || 0) + ' this week';
+    const ctSub = root.querySelector('[data-sub="clicks_today"]');
+    if (ctSub) ctSub.textContent = (t.clicks_7d || 0) + ' this week';
+    const week = root.querySelector('[data-week-chart]');
+    if (week) {
+      const days7 = (series.days || []).slice(-7);
+      const clicks7 = (series.clicks || []).slice(-7);
+      week.innerHTML = barChart(days7, clicks7, 640, 132, { weekday: true, aria: 'Clicks last 7 days' });
+    }
     const reqSub = (t.requests_open || 0) + ' pending · ' + (t.requests_replied || 0) + ' replied';
     let userSub = (t.users_started || 0) + ' started';
     if (t.users_blocked) userSub += ' · ' + t.users_blocked + ' blocked';
@@ -447,16 +536,18 @@ function wireQualityButtons(root) {
       requests: d7.requests, reports_open: d7.reports, clicks: d7.clicks
     };
     Object.keys(deltaMap).forEach(k => {
-      const card = root.querySelector('[data-stat="' + k + '"] .stat-delta');
-      if (card) card.outerHTML = fmtDelta(deltaMap[k], '7d');
+      root.querySelectorAll('[data-stat="' + k + '"] .stat-delta').forEach(card => {
+        card.outerHTML = fmtDelta(deltaMap[k], '7d');
+      });
     });
     const sparkMap = {
       dramas: series.dramas, episodes: series.episodes, users: series.users,
       requests: series.requests, reports_open: series.reports, clicks: series.clicks
     };
     Object.keys(sparkMap).forEach(k => {
-      const box = root.querySelector('[data-spark="' + k + '"]');
-      if (box && sparkMap[k]) box.innerHTML = sparkline(sparkMap[k]);
+      root.querySelectorAll('[data-spark="' + k + '"]').forEach(box => {
+        if (sparkMap[k]) box.innerHTML = sparkline(sparkMap[k]);
+      });
     });
     const chart = root.querySelector('[data-chart]');
     if (chart) chart.innerHTML = barChart(series.days || [], series[metric] || []);
@@ -466,6 +557,8 @@ function wireQualityButtons(root) {
     if (up) up.innerHTML = upcomingList(d.upcoming || []);
     const tc = root.querySelector('[data-top-clicked]');
     if (tc) tc.innerHTML = rankList(d.top_clicked_7d || [], 'clicks', 'No clicks in the last 7 days.');
+    const te = root.querySelector('[data-top-episodes]');
+    if (te) te.innerHTML = rankList(d.top_clicked_episodes_7d || [], 'clicks', 'No episode clicks in the last 7 days.');
     const tf = root.querySelector('[data-top-followed]');
     if (tf) tf.innerHTML = rankList(d.top_followed || [], 'followers', 'No followers yet.');
     const tq = root.querySelector('[data-top-qualities]');

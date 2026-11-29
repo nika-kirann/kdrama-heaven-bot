@@ -13,7 +13,7 @@ import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from . import auth as authlib
 from . import html as H
@@ -706,9 +706,11 @@ class AdminHandler(BaseHTTPRequestHandler):
         if not src and d.poster and str(d.poster).startswith("http"):
             src = d.poster
         if src:
+            src = P.poster_src(src, "card")
             # browser loads it directly; if it fails, swap in the letter tile
-            return (f'<span class="{cls} ph thumb-wrap"><span>{letter}</span><img class="thumb-img" src="{H.e(src)}" alt="" '
-                    f'loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>')
+            return (f'<span class="{cls} ph thumb-wrap"><span>{letter}</span>'
+                    f'<img class="thumb-img" src="{H.e(src)}" alt="" width="44" height="62" '
+                    f'loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()"></span>')
         return f'<div class="{cls} ph">{letter}</div>'
 
     @staticmethod
@@ -733,10 +735,13 @@ class AdminHandler(BaseHTTPRequestHandler):
         if status not in {None, "Ongoing", "Completed"}:
             status = None
         search = (q.get("q", [""])[0] or "").strip()
+        sort = (q.get("sort", [""])[0] or "latest").strip().lower()
+        if sort not in {"latest", "clicked", "az"}:
+            sort = "latest"
         if search:
-            dramas, total = db.search(search, limit=100)
+            dramas, total = db.search(search, limit=100, order=sort)
         else:
-            dramas, total = db.list_dramas(status=status, limit=100, order="latest")
+            dramas, total = db.list_dramas(status=status, limit=100, order=sort)
         rows = []
         for d in dramas:
             eps = self._eps_text(d)
@@ -746,28 +751,45 @@ class AdminHandler(BaseHTTPRequestHandler):
             pct = min(100, int(have * 100 / tot)) if tot else 0
             prog = (f"<div class='prog'><i style='width:{pct}%'></i></div>" if tot else "")
             genres = ", ".join(g.strip() for g in (d.genres or "").split(",")[:3] if g.strip())
+            clicks = int(getattr(d, "click_count", 0) or 0)
             rows.append(
                 f"<tr data-href='/admin/drama/{d.id}'><td><div class='cell-title'>{self._thumb(d)}"
                 f"<div><a href='/admin/drama/{d.id}'><b>{H.e(d.title)}</b></a>"
                 f"<div class='muted sm'>#{d.id}{' · ' + str(d.year) if d.year else ''}"
                 f"{' · ' + H.e(genres) if genres else ''}</div></div></div></td>"
                 f"<td>{H.status_badge(d.status)}</td><td class='num'>{H.e(eps)}{prog}</td>"
+                f"<td class='num clicks-n'>{clicks}</td>"
                 f"<td class='chev'>{H.icon('chevron')}</td></tr>"
             )
 
+        def qs(**extra):
+            parts = []
+            if search and "q" not in extra:
+                parts.append("q=" + quote(search))
+            st = extra["status"] if "status" in extra else (status or "")
+            if st:
+                parts.append("status=" + quote(st))
+            so = extra["sort"] if "sort" in extra else sort
+            if so and so != "latest":
+                parts.append("sort=" + quote(so))
+            return ("?" + "&".join(parts)) if parts else ""
+
         def chip(val, label):
             on = (status or "") == val and not search
-            href = "/admin/dramas" + (f"?status={val}" if val else "")
-            return f'<a class="chip{" on" if on else ""}" href="{href}">{label}</a>'
+            return f'<a class="chip{" on" if on else ""}" href="/admin/dramas{qs(status=val)}">{label}</a>'
         chips = chip("", "All") + chip("Ongoing", "Ongoing") + chip("Completed", "Completed")
         if rows:
             table = (f"<div class='table-wrap'><table class='table'><thead><tr><th>Title</th><th>Status</th>"
-                     f"<th>Episodes</th><th></th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
+                     f"<th>Episodes</th><th>Clicks</th><th></th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
         else:
             table = H.empty_state("film", "No dramas yet" if not search else "No matches",
                                   "Try a different search or filter." if search or status else
                                   "Add your first drama to get started.",
                                   f"<a class='btn' href='/admin/add'>{H.icon('plus')}Add drama</a>")
+
+        def sort_opt(val, label):
+            sel = " selected" if sort == val else ""
+            return f'<option value="{val}"{sel}>{label}</option>'
         body = f"""
         {H.page_head(f'Dramas <span class="count">{total}</span>', "Browse, search and manage every drama in the channel.",
                      f"<a class='btn' href='/admin/add'>{H.icon('plus')}Add drama</a>")}
@@ -778,6 +800,11 @@ class AdminHandler(BaseHTTPRequestHandler):
               <option value="">All statuses</option>
               <option value="Ongoing" {"selected" if status=="Ongoing" else ""}>Ongoing</option>
               <option value="Completed" {"selected" if status=="Completed" else ""}>Completed</option>
+            </select>
+            <select name="sort" aria-label="Sort">
+              {sort_opt("latest", "Newest")}
+              {sort_opt("clicked", "Most clicked")}
+              {sort_opt("az", "A–Z")}
             </select>
             <button class="btn" type="submit">Filter</button>
           </form>
@@ -1611,7 +1638,36 @@ class AdminHandler(BaseHTTPRequestHandler):
         run_async(_CTX["svc"].complete(did, season))
         self._redirect(f"/admin/drama/{did}?ok=Completed")
 
+    @staticmethod
+    def _confirmed(fields: dict) -> bool:
+        v = str(fields.get("confirmed") or fields.get("confirm") or "").strip().lower()
+        return v in {"1", "yes", "on", "true"}
+
+    def _delete_confirm(self, admin_id: int, fields: dict):
+        db = _CTX["db"]
+        did = int(fields.get("drama_id") or 0)
+        season = int(fields["season"]) if (fields.get("season") or "").isdigit() else None
+        d = db.get_drama(did) if did else None
+        csrf = fields.get("csrf") or self._csrf(admin_id)
+        hidden = {"csrf": csrf, "drama_id": str(did)}
+        if season is not None:
+            hidden["season"] = str(season)
+            title = f"Delete Season {season}?"
+            name = d.title if d else f"#{did}"
+            message = f"Delete Season {season} of '{name}'? This cannot be undone."
+            cancel = f"/admin/drama/{did}" if did else "/admin/dramas"
+        else:
+            title = "Delete this drama?"
+            name = d.title if d else f"#{did}"
+            message = f"Delete the whole drama '{name}'? This cannot be undone."
+            cancel = f"/admin/drama/{did}" if did and d and not d.deleted else "/admin/dramas"
+        body = H.confirm_delete_page(title=title, message=message, action="/admin/drama/delete",
+                                     fields=hidden, cancel_href=cancel)
+        self._html(200, H.layout(title, body, nav="dramas", admin_id=admin_id))
+
     def _delete_post(self, admin_id: int, fields: dict):
+        if not self._confirmed(fields):
+            return self._delete_confirm(admin_id, fields)
         db, svc = _CTX["db"], _CTX["svc"]
         did = int(fields.get("drama_id") or 0)
         season = int(fields["season"]) if (fields.get("season") or "").isdigit() else None

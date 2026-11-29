@@ -709,3 +709,39 @@ td.row-actions .btn { margin: 0; }
   .opt-grid { grid-template-columns: 1fr; }
   .preview-url { max-width: 36ch; }
 }
+
+/* ---------- admin upgrade: overview, list, confirm modal ---------- */
+.overview { margin-bottom: 28px; }
+.overview-stats { margin-bottom: 16px; }
+.week-clicks { padding-bottom: 10px; }
+.week-clicks .bar-wrap { margin-top: 4px; }
+.week-clicks .bars { height: 132px; }
+.thumb { width: 44px; height: 62px; }
+.table .clicks-n { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }
+.confirm-modal { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; }
+.confirm-modal[hidden] { display: none !important; }
+.confirm-backdrop { position: absolute; inset: 0; background: rgba(6, 4, 16, .72); backdrop-filter: blur(6px); }
+.confirm-dialog, .confirm-card {
+  position: relative; z-index: 1; width: min(420px, 100%);
+  background: linear-gradient(180deg, #1d1840, #14102b);
+  border: 1px solid rgba(167,139,250,.28); border-radius: 18px;
+  box-shadow: 0 24px 60px -16px rgba(0,0,0,.8); padding: 24px 22px 20px; text-align: center;
+}
+.confirm-card { width: min(520px, 100%); margin: 0 auto; }
+.confirm-ic {
+  width: 48px; height: 48px; border-radius: 14px; margin: 0 auto 14px;
+  display: grid; place-items: center;
+  background: rgba(248,113,113,.12); color: #fecaca; border: 1px solid rgba(248,113,113,.28);
+}
+.confirm-ic .ic { width: 24px; height: 24px; }
+.confirm-dialog h3, .confirm-card h2 { margin: 0 0 8px; font-size: 18px; font-weight: 750; }
+.confirm-text, .confirm-card p { margin: 0 0 18px; color: var(--muted); }
+.confirm-actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+body.confirm-open { overflow: hidden; }
+@media (max-width: 900px) {
+  .live-grid#top-content { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .confirm-actions { flex-direction: column; }
+  .confirm-actions .btn { width: 100%; }
+}

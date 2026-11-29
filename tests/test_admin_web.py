@@ -261,11 +261,11 @@ def test_add_edit_addep_newseason_complete_delete(web):
     assert web.db.get_drama(d.id).status == "Ongoing"
     _, body, _ = web.open(f"/admin/drama/{d.id}")
     csrf = web.csrf_from(body)
-    web.open("/admin/drama/delete", {"csrf": csrf, "drama_id": str(d.id), "season": "1"})
+    web.open("/admin/drama/delete", {"csrf": csrf, "drama_id": str(d.id), "season": "1", "confirmed": "1"})
     assert web.db.get_drama(d.id).season(1) is None and len(web.db.get_drama(d.id).seasons) == 1
     _, body, _ = web.open(f"/admin/drama/{d.id}")
     csrf = web.csrf_from(body)
-    st, body, _ = web.open("/admin/drama/delete", {"csrf": csrf, "drama_id": str(d.id)})
+    st, body, _ = web.open("/admin/drama/delete", {"csrf": csrf, "drama_id": str(d.id), "confirmed": "1"})
     assert web.db.get_drama(d.id).deleted
 
 

@@ -91,6 +91,7 @@ def test_live_stats_aggregates_and_upcoming_full_date(tmp_path):
     assert t["users"] == 3 and t["users_started"] == 2
     assert t["requests"] == 3 and t["requests_open"] == 2 and t["requests_closed"] == 1
     assert t["reports_open"] == 1 and t["follows"] == 3 and t["clicks"] == 7
+    assert "clicks_today" in t and "uploads_today" in t and "uploads_7d" in t and "clicks_7d" in t
 
     # 24h: only user 103 (2h ago). dramas d3 is "now". clicks/follows/requests created just now too,
     # except backdated ones.
@@ -193,5 +194,7 @@ def test_dashboard_renders_advanced_live_stats(web):
     assert 'id="live-stats-data"' in body
     assert 'data-n="dramas"' in body
     assert "Top clicked" in body and "Upcoming episodes" in body and "Activity" in body
+    assert 'id="overview"' in body and "Clicks this week" in body and "Top episodes" in body
+    assert 'id="confirm-modal"' in body
     # empty-ish cards still present
     assert "Open reports" in body and "Users" in body
