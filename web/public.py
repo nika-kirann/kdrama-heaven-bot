@@ -20,7 +20,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from . import html as H
 
 log = logging.getLogger(__name__)
-ASSET_V = "13"
+ASSET_V = "14"
 CACHE_TTL = 60.0
 SITEMAP_TTL = 3600.0
 CATALOG_MAX = 3000       # dramas kept in the single cached snapshot (bounded memory)
@@ -355,9 +355,9 @@ def status_pill(status: str) -> str:
 
 
 def hue(d) -> int:
-    """Stable per-drama hue in the purple -> magenta band (no images needed)."""
+    """Stable per-drama hue in the plum -> rose band (no images needed)."""
     h = int(hashlib.md5(str(d["id"]).encode()).hexdigest()[:4], 16)
-    return 252 + h % 70
+    return 290 + h % 60
 
 
 def initial(d) -> str:
@@ -401,11 +401,14 @@ def drama_url(d) -> str:
 
 def card(d, extra: str = "") -> str:
     year = str(d["year"]) if d["year"] else ""
+    done = d["status"] == "Completed"
+    state = (f'<span class="cstate {"done" if done else "live"}"><i></i>{"Completed" if done else "Airing"}</span>')
     return (f'<a class="card" href="{drama_url(d)}">{poster_img(d)}'
-            f'<div class="card-badges">{status_pill(d["status"])}{extra}</div>'
+            f'<div class="card-badges">{extra}</div>'
             f'<span class="ep-badge">{e(progress(d))}</span>'
+            f'<span class="card-play" aria-hidden="true">{ic("play")}</span>'
             f'<div class="card-body"><h3>{e(d["title"])}</h3>'
-            f'{"<p>" + e(year) + "</p>" if year else ""}</div></a>')
+            f'<p>{state}{"<span>" + e(year) + "</span>" if year else ""}</p></div></a>')
 
 
 ICONS = {
@@ -424,6 +427,9 @@ ICONS = {
     "sparkle": '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z"/>',
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     "moon": '<path d="M21 14.5A8.5 8.5 0 1 1 9.5 3 7 7 0 0 0 21 14.5z"/>',
+    "home": '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z"/>',
+    "live": '<rect x="2.5" y="6" width="19" height="13" rx="2.5"/><path d="m8 2 4 4 4-4"/>',
+    "check": '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/>',
 }
 
 
@@ -630,13 +636,13 @@ def page(ctx, *, title: str, body: str, desc: str = "", image: str | None = None
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{e(full_title)}</title>
 <meta name="description" content="{e(desc[:300])}">{robots_tag}{verify_tag}
-<meta name="theme-color" content="#0b0918" id="theme-color">
+<meta name="theme-color" content="#0b0910" id="theme-color">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Kdrama Heaven">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.webmanifest">
-<script>(function(){{try{{var t=localStorage.getItem('kdh-theme');if(t==='light'){{document.documentElement.setAttribute('data-theme','light');var m=document.getElementById('theme-color');if(m)m.setAttribute('content','#f3f0fa');}}}}catch(e){{}}}})();</script>
+<script>(function(){{try{{var t=localStorage.getItem('kdh-theme');if(t==='light'){{document.documentElement.setAttribute('data-theme','light');var m=document.getElementById('theme-color');if(m)m.setAttribute('content','#faf5f7');}}}}catch(e){{}}}})();</script>
 <link rel="canonical" href="{e(canon + path)}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="{SITE_NAME}">
 <meta property="og:title" content="{e(full_title)}"><meta property="og:description" content="{e(desc[:300])}">
@@ -646,7 +652,7 @@ def page(ctx, *, title: str, body: str, desc: str = "", image: str | None = None
 <link rel="icon" href="/static/favicon-32.png?v={ASSET_V}" type="image/png" sizes="32x32"><link rel="icon" href="/favicon.ico?v={ASSET_V}" sizes="any"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={ASSET_V}" sizes="180x180">
 <link rel="icon" href="/static/icon-192.png?v={ASSET_V}" type="image/png" sizes="192x192">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,800;1,700&display=swap">
 <link rel="stylesheet" href="/static/public.css?v={ASSET_V}">
 {json_ld_tags(json_ld)}
 </head><body>
@@ -665,6 +671,13 @@ def page(ctx, *, title: str, body: str, desc: str = "", image: str | None = None
 <main id="main"{watch_attr}>
 {body}
 </main>
+<nav class="tabbar" aria-label="Quick navigation">
+  <a href="/" class="{"on" if nav == "home" else ""}">{ic("home")}<span>Home</span></a>
+  <button type="button" data-open-search>{ic("search")}<span>Search</span></button>
+  <a href="/?status=ongoing#browse" class="{"on" if nav == "Ongoing" else ""}">{ic("live")}<span>Airing</span></a>
+  <a href="/?status=completed#browse" class="{"on" if nav == "Completed" else ""}">{ic("check")}<span>Completed</span></a>
+  <a href="https://t.me/{e(chan)}" target="_blank" rel="noopener">{ic("tg")}<span>Channel</span></a>
+</nav>
 <footer class="ftr">
   <div class="ftr-in">
     <div class="ftr-brand"><a class="logo" href="/"><span class="logo-mark">{ic("sparkle")}</span><span>kdrama<b>_heaven</b></span></a>
@@ -691,11 +704,11 @@ def page(ctx, *, title: str, body: str, desc: str = "", image: str | None = None
 </body></html>"""
 
 
-def rail(title: str, cards: str, more: str = "", sub: str = "") -> str:
+def rail(title: str, cards: str, more: str = "", sub: str = "", cls: str = "") -> str:
     if not cards:
         return ""
     more_html = f'<a class="more" href="{more}">See all {ic("chev")}</a>' if more else ""
-    return (f'<section class="rail"><div class="sec-h"><div><h2>{e(title)}</h2>'
+    return (f'<section class="rail{" " + cls if cls else ""}"><div class="sec-h"><div><h2>{e(title)}</h2>'
             f'{"<p>" + e(sub) + "</p>" if sub else ""}</div>{more_html}</div>'
             f'<div class="rail-track">{cards}</div></section>')
 
@@ -775,7 +788,7 @@ def home(ctx, status: str = "", host: str = "") -> str:
     </div></section>
     <div class="wrap">
       {continue_rail}
-      {rail("Trending this week", trending_cards, sub="Most opened episodes this week")}
+      {rail("Trending this week", trending_cards, sub="Most opened episodes this week", cls="top")}
       {fresh}
       {rail("Ongoing", "".join(card(d) for d in ongoing[:16]), "/?status=ongoing#browse", "Airing now — new episodes every week")}
       {rail("Completed", "".join(card(d) for d in completed[:16]), "/?status=completed#browse", "Binge the whole series")}
@@ -859,10 +872,13 @@ def ep_panel(d, sea, ep, bot: str, open_: bool) -> str:
         if not parts and mirrors:
             btns[0] = btns[0].replace('class="qbtn mir"', 'class="qbtn main"')
         tone = {"480p": "q480", "720p": "q720", "1080p": "q1080"}.get(g["q"], "qhd")
-        rows.append(f'<div class="qrow {tone}"><span class="qtag">{e(g["q"])}</span><div class="qbtns">{"".join(btns)}</div></div>')
+        hint = {"480p": "Data saver", "720p": "HD", "1080p": "Full HD"}.get(g["q"], "")
+        rows.append(f'<div class="qrow {tone}"><span class="qtag">{e(g["q"])}'
+                    f'{"<small>" + hint + "</small>" if hint else ""}</span><div class="qbtns">{"".join(btns)}</div></div>')
     label = (f"Season {sea['n']} · Episode {ep['n']}"
              if (d["multi"] or d.get("labeled") or sea["n"] != 1) else f"Episode {ep['n']}")
-    body = "".join(rows) or '<p class="muted">Links for this episode are coming soon.</p>'
+    body = (f'<div class="qgrid">{"".join(rows)}</div>' if rows
+            else '<p class="muted">Links for this episode are coming soon.</p>')
     return (f'<div class="ep-panel" id="ep-{sea["n"]}-{ep["n"]}" data-ep="{ep["n"]}"{"" if open_ else " hidden"}>'
             f'<div class="ep-panel-h"><h3>{e(label)}</h3><span class="muted">Choose a quality</span></div>'
             f'{body}'

@@ -287,13 +287,13 @@ def test_posters_off_by_default_uses_title_tiles(web, tg_files):
     assert '<span class="pst-t">Tiles Only</span>' in raw(web, f"/drama/{d.id}")[2]
     assert raw(web, f"/poster/{d.id}.jpg")[0] == 404
     r = json.loads(raw(web, "/api/search?q=tiles")[2])["results"][0]
-    assert r["poster"] is None and r["i"] == "T" and 252 <= r["h"] < 322
+    assert r["poster"] is None and r["i"] == "T" and 290 <= r["h"] < 350
     assert calls == [] and tg_files["n"] == 0
 
 
 def test_tile_hue_is_stable_and_initial_skips_symbols():
     a = {"id": 7, "title": "\u2018Moving\u2019"}
-    assert P.hue(a) == P.hue({"id": 7, "title": "x"}) and 252 <= P.hue(a) < 322
+    assert P.hue(a) == P.hue({"id": 7, "title": "x"}) and 290 <= P.hue(a) < 350
     assert P.initial(a) == "M" and P.initial({"id": 1, "title": ""}) == "?"
 
 
@@ -769,7 +769,7 @@ def test_pwa_manifest_icons_service_worker_and_install_prompt(web):
     seed(web.db)
     st, hdrs, body = raw(web, "/")
     assert st == 200
-    assert P.ASSET_V == "13"
+    assert P.ASSET_V == "14"
     assert 'rel="manifest" href="/manifest.webmanifest"' in body
     assert 'name="apple-mobile-web-app-capable" content="yes"' in body
     assert 'name="mobile-web-app-capable" content="yes"' in body
@@ -786,7 +786,7 @@ def test_pwa_manifest_icons_service_worker_and_install_prompt(web):
     assert man["short_name"] == "Kdrama"
     assert man["start_url"] == "/"
     assert man["display"] == "standalone"
-    assert man["theme_color"] == "#0b0918" and man["background_color"] == "#0b0918"
+    assert man["theme_color"] == "#0b0910" and man["background_color"] == "#0b0910"
     sizes = {i["sizes"]: i for i in man["icons"]}
     assert "192x192" in sizes and "512x512" in sizes
     assert any(i.get("purpose") == "maskable" for i in man["icons"])
