@@ -1,13 +1,13 @@
 /* Kdrama Heaven service worker: versioned static assets + offline fallback.
    Never caches /admin, /go/, /api/, or drama/page HTML (navigations are network-first). */
-const CACHE = "kdh-static-v13";
+const CACHE = "kdh-static-v14";
 const PRECACHE = [
-  "/static/public.css?v=13",
-  "/static/public.js?v=13",
-  "/static/logo.webp?v=13",
-  "/static/logo.png?v=13",
-  "/static/favicon-32.png?v=13",
-  "/static/icon-192.png?v=13",
+  "/static/public.css?v=14",
+  "/static/public.js?v=14",
+  "/static/logo.webp?v=14",
+  "/static/logo.png?v=14",
+  "/static/favicon-32.png?v=14",
+  "/static/icon-192.png?v=14",
   "/offline"
 ];
 

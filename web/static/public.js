@@ -11,10 +11,10 @@
   const applyTheme = (t) => {
     if (t === 'light') {
       document.documentElement.setAttribute('data-theme', 'light');
-      themeMeta && themeMeta.setAttribute('content', '#f3f0fa');
+      themeMeta && themeMeta.setAttribute('content', '#faf5f7');
     } else {
       document.documentElement.removeAttribute('data-theme');
-      themeMeta && themeMeta.setAttribute('content', '#0b0918');
+      themeMeta && themeMeta.setAttribute('content', '#0b0910');
     }
     if (themeBtn) {
       const light = t === 'light';
@@ -46,6 +46,43 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); panel.hidden = false; $('input', panel).focus(); }
       if (e.key === 'Escape') panel.hidden = true;
+    });
+  }
+
+  // mobile tab bar: Search opens the header search panel
+  $$('[data-open-search]').forEach(b => b.addEventListener('click', () => {
+    if (!panel) return;
+    panel.hidden = false;
+    window.scrollTo({ top: 0, behavior: reduceMotion() ? 'auto' : 'smooth' });
+    const i = $('input', panel); i && i.focus();
+  }));
+
+  // rail arrows (desktop, pointer devices): scroll one "page" of cards
+  const ARROW = (d) => '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
+  if (window.matchMedia('(hover: hover) and (min-width: 960px)').matches) {
+    $$('.rail').forEach(r => {
+      const track = $('.rail-track', r), head = $('.sec-h', r);
+      if (!track || !head) return;
+      const nav = document.createElement('div');
+      nav.className = 'rail-nav';
+      nav.innerHTML = '<button type="button" class="rail-arrow" data-dir="-1" aria-label="Scroll left">' + ARROW('m15 18-6-6 6-6') + '</button>' +
+        '<button type="button" class="rail-arrow" data-dir="1" aria-label="Scroll right">' + ARROW('m9 18 6-6-6-6') + '</button>';
+      head.appendChild(nav);
+      const [prev, next] = $$('.rail-arrow', nav);
+      const sync = () => {
+        prev.disabled = track.scrollLeft < 8;
+        next.disabled = track.scrollLeft + track.clientWidth > track.scrollWidth - 8;
+        nav.hidden = track.scrollWidth <= track.clientWidth + 8;
+      };
+      nav.addEventListener('click', (e) => {
+        const b = e.target.closest('.rail-arrow');
+        if (b) track.scrollBy({ left: +b.dataset.dir * track.clientWidth * 0.9, behavior: reduceMotion() ? 'auto' : 'smooth' });
+      });
+      track.addEventListener('scroll', sync, { passive: true });
+      new MutationObserver(sync).observe(track, { childList: true });
+      window.addEventListener('resize', sync, { passive: true });
+      sync();
     });
   }
 

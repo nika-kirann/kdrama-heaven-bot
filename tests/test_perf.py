@@ -37,7 +37,7 @@ def test_poster_src_rewrites_large_mdl_only():
     assert P.poster_src(raw_u, "blur") == raw_u
     assert P.poster_src(other, "blur") == other
     assert P.poster_src(None) == ""
-    assert P.ASSET_V == "13"
+    assert P.ASSET_V == "14"
 
 
 def test_pages_use_card_and_blur_thumbs_with_dimensions(web):
